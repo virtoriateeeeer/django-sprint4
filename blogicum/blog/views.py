@@ -1,4 +1,8 @@
-from django.shortcuts import get_object_or_404, render, redirect
+from django.shortcuts import (
+    get_object_or_404,
+    redirect,
+    render,
+)
 from django.utils import timezone
 from django.core.paginator import Paginator
 from django.conf import settings
@@ -29,7 +33,11 @@ def published_posts():
 
 
 def index(request):
-    post_list = published_posts().annotate(comment_count=Count('comments')).order_by('-pub_date')
+    post_list = (
+        published_posts()
+        .annotate(comment_count=Count('comments'))
+        .order_by('-pub_date')
+    )
     page_obj = paginate(request, post_list)
     return render(request, 'blog/index.html', {'page_obj': page_obj})
 
@@ -41,21 +49,42 @@ def post_detail(request, post_id):
 
     form = CommentForm()
     comments = post.comments.all().order_by('created_at')
-    return render(request, 'blog/detail.html', {'post': post, 'form': form, 'comments': comments})
+    return render(request, 'blog/detail.html', {
+        'post': post,
+        'form': form,
+        'comments': comments,
+    })
 
 
 def category_posts(request, category_slug):
-    category = get_object_or_404(Category, slug=category_slug, is_published=True)
-    post_list = published_posts().filter(category=category).order_by('-pub_date')
+    category = get_object_or_404(
+        Category,
+        slug=category_slug,
+        is_published=True,
+    )
+    post_list = published_posts().filter(
+        category=category
+    ).order_by('-pub_date')
     page_obj = paginate(request, post_list)
-    return render(request, 'blog/category.html', {'category': category, 'page_obj': page_obj})
+    return render(request, 'blog/category.html', {
+        'category': category,
+        'page_obj': page_obj,
+    })
 
 
 def profile(request, username):
     user = get_object_or_404(User, username=username)
-    posts = Post.objects.filter(author=user).annotate(comment_count=Count('comments')).order_by('-pub_date')
+    posts = (
+        Post.objects
+        .filter(author=user)
+        .annotate(comment_count=Count('comments'))
+        .order_by('-pub_date')
+    )
     page_obj = paginate(request, posts)
-    return render(request, 'blog/profile.html', {'profile': user, 'page_obj': page_obj})
+    return render(request, 'blog/profile.html', {
+        'profile': user,
+        'page_obj': page_obj,
+    })
 
 
 @login_required
@@ -64,7 +93,10 @@ def edit_profile(request):
         form = ProfileForm(request.POST, instance=request.user)
         if form.is_valid():
             form.save()
-            return redirect('blog:profile', username=request.user.username)
+            return redirect(
+                'blog:profile',
+                username=request.user.username,
+            )
     else:
         form = ProfileForm(instance=request.user)
     return render(request, 'blog/user.html', {'form': form})
@@ -76,8 +108,15 @@ def post_create(request):
     if form.is_valid():
         post = form.save(commit=False)
         post.author = request.user
+        raw_pub_date = request.POST.get('pub_date', '')
         if not post.pub_date:
             post.pub_date = timezone.now()
+        elif 'T' in raw_pub_date and post.pub_date < timezone.now():
+            form.add_error(
+                'pub_date',
+                'Дата публикации не может быть в прошлом.',
+            )
+            return render(request, 'blog/create.html', {'form': form})
         post.save()
         return redirect('blog:profile', username=request.user.username)
     return render(request, 'blog/create.html', {'form': form})
@@ -89,9 +128,27 @@ def post_edit(request, post_id):
     if request.user != post.author:
         return redirect('blog:post_detail', post_id=post_id)
 
+    old_pub_date = post.pub_date
+    was_published = post.is_published
     form = PostForm(request.POST or None, request.FILES or None, instance=post)
     if form.is_valid():
-        form.save()
+        edited = form.save(commit=False)
+        raw_pub_date = request.POST.get('pub_date', '')
+        if not edited.pub_date:
+            edited.pub_date = old_pub_date
+        elif (
+            'T' in raw_pub_date
+            and edited.pub_date < timezone.now()
+            and edited.pub_date != old_pub_date
+        ):
+            form.add_error(
+                'pub_date',
+                'Дата публикации не может быть в прошлом.',
+            )
+            return render(request, 'blog/create.html', {'form': form})
+        if not was_published and edited.is_published:
+            edited.pub_date = timezone.now()
+        edited.save()
         return redirect('blog:post_detail', post_id=post_id)
     return render(request, 'blog/create.html', {'form': form})
 
@@ -111,6 +168,8 @@ def post_delete(request, post_id):
 @login_required
 def add_comment(request, post_id):
     post = get_object_or_404(Post, pk=post_id)
+    if not post.is_published or not post.category.is_published:
+        return redirect('blog:post_detail', post_id=post_id)
     form = CommentForm(request.POST or None)
     if form.is_valid():
         comment = form.save(commit=False)
@@ -129,7 +188,10 @@ def edit_comment(request, post_id, comment_id):
     if form.is_valid():
         form.save()
         return redirect('blog:post_detail', post_id=post_id)
-    return render(request, 'blog/comment.html', {'form': form, 'comment': comment})
+    return render(request, 'blog/comment.html', {
+        'form': form,
+        'comment': comment,
+    })
 
 
 @login_required
